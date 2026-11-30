@@ -99,6 +99,7 @@ import com.nororoutine.batu.audio.DeviceMusicManager
 import com.nororoutine.batu.audio.DeviceTrack
 import com.nororoutine.batu.data.PersistentFocusManager
 import com.nororoutine.batu.model.Routine
+import com.nororoutine.batu.notification.FocusTimerNotificationService
 import com.nororoutine.batu.ui.illustrations.RoutineIllustration
 import com.nororoutine.batu.ui.screens.tablet.RoutineCardTheme
 import com.nororoutine.batu.ui.screens.tablet.getRoutineCardTheme
@@ -330,7 +331,18 @@ private fun PhoneCompactRoutineCard(
     var manualMinutesText by remember(routine.id) { mutableStateOf("") }
     var manualSessionNote by remember(routine.id) { mutableStateOf("") }
 
+    fun saveDetailedNote() {
+        val trimmedNote = noteText.trim()
+        viewModel.updateRoutineNote(routine.id, today, trimmedNote)
+        noteText = trimmedNote
+        isEditingNote = false
+        isNoteSavedRecently = true
+    }
+
     LaunchedEffect(routine.id, isTimerRunning) {
+        if (isTimerRunning) {
+            FocusTimerNotificationService.start(context, routine.id, routine.name)
+        }
         if (isTimerRunning) {
             while (PersistentFocusManager.isRunning(context, routine.id)) {
                 timerSeconds = PersistentFocusManager.getElapsedSeconds(context, routine.id)
@@ -398,11 +410,13 @@ private fun PhoneCompactRoutineCard(
                     onClick = {
                         if (isTimerRunning) {
                             PersistentFocusManager.pause(context, routine.id)
+                            FocusTimerNotificationService.pause(context)
                             val elapsed = PersistentFocusManager.getElapsedSeconds(context, routine.id)
                             if (elapsed > 0) viewModel.saveFocusSession(routine.id, elapsed, false, "", today)
                             isTimerRunning = false
                         } else {
                             PersistentFocusManager.startOrResume(context, routine.id, false, 1500)
+                            FocusTimerNotificationService.start(context, routine.id, routine.name)
                             isTimerRunning = true
                         }
                     },
@@ -417,6 +431,7 @@ private fun PhoneCompactRoutineCard(
                 IconButton(
                     onClick = {
                         PersistentFocusManager.reset(context, routine.id)
+                        FocusTimerNotificationService.stop(context)
                         isTimerRunning = false
                         timerSeconds = 0
                     },
@@ -433,6 +448,7 @@ private fun PhoneCompactRoutineCard(
                     if (!isDone) {
                         val elapsed = if (isTimerRunning) {
                             PersistentFocusManager.pause(context, routine.id)
+                            FocusTimerNotificationService.pause(context)
                             isTimerRunning = false
                             PersistentFocusManager.getElapsedSeconds(context, routine.id)
                         } else {
@@ -521,6 +537,8 @@ private fun PhoneCompactRoutineCard(
                 OutlinedTextField(
                     value = noteText,
                     onValueChange = { noteText = it },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { saveDetailedNote() }),
                     placeholder = { Text("Bu rutinle ilgili ayrıntıları yazın...", color = SubtitleWhite, fontSize = 12.sp) },
                     modifier = Modifier.fillMaxWidth().height(92.dp),
                     colors = OutlinedTextFieldDefaults.colors(
@@ -544,9 +562,7 @@ private fun PhoneCompactRoutineCard(
                     )
                     Button(
                         onClick = {
-                            viewModel.updateRoutineNote(routine.id, today, noteText.trim())
-                            isEditingNote = false
-                            isNoteSavedRecently = true
+                            saveDetailedNote()
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = DoneGreen),
                         shape = RoundedCornerShape(8.dp),
@@ -769,6 +785,7 @@ private fun PhoneActiveRoutineCard(
 
     LaunchedEffect(routine.id, isTimerRunning) {
         if (isTimerRunning) {
+            FocusTimerNotificationService.start(context, routine.id, routine.name)
             while (true) {
                 delay(1000L)
                 timerSeconds = PersistentFocusManager.getElapsedSeconds(context, routine.id)
@@ -973,6 +990,7 @@ private fun PhoneActiveRoutineCard(
                                 onClick = {
                                     if (isTimerRunning) {
                                         PersistentFocusManager.pause(context, routine.id)
+                                        FocusTimerNotificationService.pause(context)
                                         val elapsed = PersistentFocusManager.getElapsedSeconds(context, routine.id)
                                         if (elapsed > 0) {
                                             viewModel.saveFocusSession(routine.id, elapsed, false, "", today)
@@ -985,6 +1003,7 @@ private fun PhoneActiveRoutineCard(
                                             isCountdown = false,
                                             targetSeconds = 1500
                                         )
+                                        FocusTimerNotificationService.start(context, routine.id, routine.name)
                                         isTimerRunning = true
                                     }
                                 },
@@ -1013,6 +1032,7 @@ private fun PhoneActiveRoutineCard(
                             IconButton(
                                 onClick = {
                                  PersistentFocusManager.reset(context, routine.id)
+                                 FocusTimerNotificationService.stop(context)
                                  isTimerRunning = false
                                  timerSeconds = 0
                             },
@@ -1308,6 +1328,15 @@ private fun PhoneActiveRoutineCard(
                             OutlinedTextField(
                                 value = noteText,
                                 onValueChange = { noteText = it },
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                keyboardActions = KeyboardActions(
+                                    onDone = {
+                                        viewModel.updateRoutineNote(routine.id, today, noteText.trim())
+                                        noteText = noteText.trim()
+                                        isEditingNote = false
+                                        isSavedRecently = true
+                                    }
+                                ),
                                 placeholder = {
                                     Text(
                                         text = "Bu rutine dair notunuzu buraya yazın...",

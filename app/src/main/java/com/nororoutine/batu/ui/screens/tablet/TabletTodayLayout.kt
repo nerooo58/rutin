@@ -99,6 +99,7 @@ import com.nororoutine.batu.audio.DeviceTrack
 import com.nororoutine.batu.data.PersistentFocusManager
 import com.nororoutine.batu.model.Routine
 import com.nororoutine.batu.model.RoutineLog
+import com.nororoutine.batu.notification.FocusTimerNotificationService
 import com.nororoutine.batu.ui.illustrations.RoutineIllustration
 import com.nororoutine.batu.ui.theme.AccentPurple
 import com.nororoutine.batu.ui.theme.AccentTeal
@@ -919,21 +920,23 @@ fun TabletRoutineDetailPanel(
                         // Başlat / Durdur Butonu
                         Button(
                             onClick = {
-                                if (isTimerRunning) {
-                                    PersistentFocusManager.pause(context, routine.id)
-                                    val elapsed = PersistentFocusManager.getElapsedSeconds(context, routine.id)
+                                    if (isTimerRunning) {
+                                        PersistentFocusManager.pause(context, routine.id)
+                                        FocusTimerNotificationService.pause(context)
+                                        val elapsed = PersistentFocusManager.getElapsedSeconds(context, routine.id)
                                     if (elapsed > 0) {
                                         viewModel.saveFocusSession(routine.id, elapsed, false, "", today)
                                     }
                                     isTimerRunning = false
                                 } else {
-                                    PersistentFocusManager.startOrResume(
-                                        context = context,
-                                        routineId = routine.id,
-                                        isCountdown = false,
-                                        targetSeconds = 1500
-                                    )
-                                    isTimerRunning = true
+                                        PersistentFocusManager.startOrResume(
+                                            context = context,
+                                            routineId = routine.id,
+                                            isCountdown = false,
+                                            targetSeconds = 1500
+                                        )
+                                        FocusTimerNotificationService.start(context, routine.id, routine.name)
+                                        isTimerRunning = true
                                 }
                             },
                             colors = ButtonDefaults.buttonColors(
@@ -961,6 +964,7 @@ fun TabletRoutineDetailPanel(
                         OutlinedButton(
                             onClick = {
                                 PersistentFocusManager.reset(context, routine.id)
+                                FocusTimerNotificationService.stop(context)
                                 isTimerRunning = false
                                 timerSeconds = 0
                             },

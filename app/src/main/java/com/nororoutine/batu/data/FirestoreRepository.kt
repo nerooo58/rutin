@@ -291,7 +291,8 @@ class FirestoreRepository {
                 "note" to log.note,
                 "completedAt" to (log.completedAt ?: Timestamp.now()),
                 "completedSubtasks" to log.completedSubtasks,
-                "focusDurationSeconds" to log.focusDurationSeconds
+                "focusDurationSeconds" to log.focusDurationSeconds,
+                "focusSessionNotes" to log.focusSessionNotes
             )
 
             firestore.collection(COLLECTION_LOGS).document(docId)

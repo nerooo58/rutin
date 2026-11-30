@@ -80,6 +80,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.nororoutine.batu.data.PersistentFocusManager
 import com.nororoutine.batu.model.Routine
 import com.nororoutine.batu.model.RoutineLog
+import com.nororoutine.batu.notification.FocusTimerNotificationService
 import com.nororoutine.batu.ui.theme.AccentPurple
 import com.nororoutine.batu.ui.theme.AccentTeal
 import com.nororoutine.batu.ui.theme.DoneGreen
@@ -134,6 +135,9 @@ fun FullScreenFocusTimerScreen(
 
     // Heartbeat ticker: Updates UI every second from PersistentFocusManager timestamp
     LaunchedEffect(routine.id, isRunning) {
+        if (isRunning) {
+            FocusTimerNotificationService.start(context, routine.id, routine.name)
+        }
         while (true) {
             val updatedElapsed = PersistentFocusManager.getElapsedSeconds(context, routine.id)
             elapsedSeconds = updatedElapsed
@@ -380,6 +384,7 @@ fun FullScreenFocusTimerScreen(
                     IconButton(
                         onClick = {
                             PersistentFocusManager.reset(context, routine.id)
+                            FocusTimerNotificationService.stop(context)
                             elapsedSeconds = 0
                             isRunning = false
                             Toast.makeText(context, "Süre sıfırlandı", Toast.LENGTH_SHORT).show()
@@ -404,6 +409,7 @@ fun FullScreenFocusTimerScreen(
                         onClick = {
                             if (isRunning) {
                                 PersistentFocusManager.pause(context)
+                                FocusTimerNotificationService.pause(context)
                                 isRunning = false
                             } else {
                                 PersistentFocusManager.startOrResume(
@@ -412,6 +418,7 @@ fun FullScreenFocusTimerScreen(
                                     isCountdown = isCountdownMode,
                                     targetSeconds = targetDurationSeconds
                                 )
+                                FocusTimerNotificationService.start(context, routine.id, routine.name)
                                 isRunning = true
                             }
                         },
@@ -668,7 +675,9 @@ fun FullScreenFocusTimerScreen(
             onDismiss = { showFinishConfirmDialog = false },
             onConfirm = {
                 PersistentFocusManager.pause(context)
+                FocusTimerNotificationService.pause(context)
                 PersistentFocusManager.reset(context, routine.id)
+                FocusTimerNotificationService.stop(context)
                 viewModel.saveFocusSession(
                     routineId = routine.id,
                     durationSeconds = elapsedSeconds,
