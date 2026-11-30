@@ -163,39 +163,26 @@ fun PhoneTodayLayout(
     val formattedDate = remember(today) {
         today.format(DateTimeFormatter.ofPattern("d MMMM EEEE", turkishLocale))
     }
-
-    val routines = remember(uiState.routines) {
-        uiState.routines.sortedBy { it.startTime.ifEmpty { it.time } }
+    val routines = remember(uiState.routines, today) {
+        uiState.routines
+            .filter { it.daysIntSet.contains(today.dayOfWeek.value) }
+            .sortedWith(compareBy({ it.timeToMinutes }, { it.orderIndex }))
     }
     val safeIndex = focusedIndex.coerceIn(0, (routines.size - 1).coerceAtLeast(0))
-    val currentRoutine: Routine? = routines.getOrNull(safeIndex)
-
-    // Gesture Accumulator for vertical & horizontal swipe
+    val currentRoutine = routines.getOrNull(safeIndex)
+    val dateKey = today.format(DateTimeFormatter.ISO_LOCAL_DATE)
+    val completedCount = routines.count { uiState.logs["${dateKey}_${it.id}"]?.isDone == true }
     var dragAccumulatorY by remember { mutableFloatStateOf(0f) }
     var dragAccumulatorX by remember { mutableFloatStateOf(0f) }
 
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        Color(0xFF0D0B1E),
-                        Color(0xFF13112A),
-                        Color(0xFF0A0818)
-                    )
-                )
-            )
+            .background(Brush.verticalGradient(listOf(Color(0xFF0D0B1E), Color(0xFF13112A), Color(0xFF0A0818))))
             .statusBarsPadding()
             .padding(horizontal = 14.dp, vertical = 6.dp)
     ) {
-        Column(
-            modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.SpaceBetween
-        ) {
-            // ─────────────────────────────────────────────────────────────
-            // 1. ÜST KISIM: TEK SATIRDA SAAT, TARİH VE HAVA DURUMU (SADE VE TEMİZ)
-            // ─────────────────────────────────────────────────────────────
+        Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             PhoneTopBar(
                 formattedTime = formattedTime,
                 formattedDate = formattedDate,
@@ -204,11 +191,23 @@ fun PhoneTodayLayout(
                 locationText = locationText
             )
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text("Bugünün ilerlemesi", color = SubtitleWhite, fontSize = 12.sp)
+                    Text("$completedCount / ${routines.size} rutin tamamlandı", color = PureWhite, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                }
+                Text(
+                    if (routines.isEmpty()) "Plan yok" else "%${completedCount * 100 / routines.size}",
+                    color = AccentTeal,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
 
-            // ─────────────────────────────────────────────────────────────
-            // 2. ORTA KISIM: %65 YÜKSEKLİKTE AKTİF KART + ALTINDA PEEK KART
-            // ─────────────────────────────────────────────────────────────
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -222,172 +221,196 @@ fun PhoneTodayLayout(
                             },
                             onDragEnd = {
                                 val threshold = 55f
-                                if (dragAccumulatorY < -threshold || dragAccumulatorX < -threshold) {
-                                    // Parmakla yukarı veya sola kaydırma: Sonraki rutin
-                                    if (safeIndex < routines.lastIndex) {
-                                        onFocusChange(safeIndex + 1)
-                                    }
-                                } else if (dragAccumulatorY > threshold || dragAccumulatorX > threshold) {
-                                    // Parmakla aşağı veya sağa kaydırma: Önceki rutin
-                                    if (safeIndex > 0) {
-                                        onFocusChange(safeIndex - 1)
-                                    }
+                                when {
+                                    dragAccumulatorY < -threshold || dragAccumulatorX < -threshold ->
+                                        if (safeIndex < routines.lastIndex) onFocusChange(safeIndex + 1)
+                                    dragAccumulatorY > threshold || dragAccumulatorX > threshold ->
+                                        if (safeIndex > 0) onFocusChange(safeIndex - 1)
                                 }
                                 dragAccumulatorY = 0f
                                 dragAccumulatorX = 0f
                             },
-                            onDragCancel = {
-                                dragAccumulatorY = 0f
-                                dragAccumulatorX = 0f
-                            }
+                            onDragCancel = { dragAccumulatorY = 0f; dragAccumulatorX = 0f }
                         )
                     }
             ) {
-                val totalAvailableHeight = maxHeight
-
-                if (routines.isEmpty()) {
-                    // Kayıtlı rutin yoksa boş durum
-                    PhoneEmptyRoutinesView(
-                        onNavigateToEdit = onNavigateToEdit,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else if (currentRoutine != null) {
-                    val hasNext = safeIndex < routines.lastIndex
-                    val nextRoutine = if (hasNext) routines[safeIndex + 1] else null
-
-                    // Aktif kart yaklaşık %65-70 yer kaplar, sonraki kart alttan hafifçe görünür
-                    val activeCardHeight = if (hasNext) totalAvailableHeight * 0.76f else totalAvailableHeight
-
-                    Column(
-                        modifier = Modifier.fillMaxSize(),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        // Aktif Rutin Kartı
-                        PhoneActiveRoutineCard(
+                if (currentRoutine == null) {
+                    PhoneEmptyRoutinesView(onNavigateToEdit = onNavigateToEdit, modifier = Modifier.fillMaxSize())
+                } else {
+                    val nextRoutine = routines.getOrNull(safeIndex + 1)
+                    Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PhoneCompactRoutineCard(
                             routine = currentRoutine,
                             currentIndex = safeIndex,
                             totalCount = routines.size,
                             today = today,
+                            nowTime = nowTime,
                             uiState = uiState,
                             viewModel = viewModel,
-                            onPreviousClick = {
-                                if (safeIndex > 0) onFocusChange(safeIndex - 1)
-                            },
-                            onNextClick = {
-                                if (safeIndex < routines.lastIndex) onFocusChange(safeIndex + 1)
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(activeCardHeight)
+                            onPreviousClick = { if (safeIndex > 0) onFocusChange(safeIndex - 1) },
+                            onNextClick = { if (safeIndex < routines.lastIndex) onFocusChange(safeIndex + 1) },
+                            onNavigateToEdit = onNavigateToEdit,
+                            modifier = Modifier.fillMaxWidth().weight(1f)
                         )
-
-                        // Kartın altından sonraki rutinin üst kısmı hafifçe görünür ("kaydırabilirsin" hissi)
-                        if (hasNext && nextRoutine != null) {
+                        if (nextRoutine != null) {
                             PhonePeekingNextCard(
                                 nextRoutine = nextRoutine,
-                                onClick = {
-                                    onFocusChange(safeIndex + 1)
-                                },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .weight(1f)
+                                onClick = { onFocusChange(safeIndex + 1) },
+                                modifier = Modifier.fillMaxWidth().height(68.dp)
                             )
                         }
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            PhoneMusicStrip(modifier = Modifier.fillMaxWidth())
+        }
+    }
+}
 
-            // ─────────────────────────────────────────────────────────────
-            // 3. ALT KISIM: TAMAMLA (BÜYÜK, YEŞİL) + BOŞ GEÇ & DÜZENLE
-            //               + MÜZİK ŞERİDİ (SES KONTROLÜ OLMAYACAK)
-            // ─────────────────────────────────────────────────────────────
-            if (currentRoutine != null) {
-                val todayDateKey = "${today.format(DateTimeFormatter.ISO_LOCAL_DATE)}_${currentRoutine.id}"
-                val isDone = uiState.logs[todayDateKey]?.isDone == true
+@Composable
+private fun PhoneCompactRoutineCard(
+    routine: Routine,
+    currentIndex: Int,
+    totalCount: Int,
+    today: LocalDate,
+    nowTime: LocalTime,
+    uiState: RutinUiState,
+    viewModel: RutinViewModel,
+    onPreviousClick: () -> Unit,
+    onNextClick: () -> Unit,
+    onNavigateToEdit: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val theme = remember(routine) { getRoutineCardTheme(routine) }
+    val logKey = "${today.format(DateTimeFormatter.ISO_LOCAL_DATE)}_${routine.id}"
+    val isDone = uiState.logs[logKey]?.isDone == true
+    var isTimerRunning by remember(routine.id) { mutableStateOf(PersistentFocusManager.isRunning(context, routine.id)) }
+    var timerSeconds by remember(routine.id) { mutableIntStateOf(PersistentFocusManager.getElapsedSeconds(context, routine.id)) }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    // Tamamla Butonu (Büyük ve tam genişlikte, yeşil)
-                    Button(
-                        onClick = {
-                            val elapsed = PersistentFocusManager.getElapsedSeconds(context, currentRoutine.id)
-                            viewModel.saveFocusSession(currentRoutine.id, elapsed.coerceAtLeast(1), true, "", today)
-                        },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (isDone) Color(0xFF059669) else DoneGreen
-                        ),
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(50.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Check,
-                            contentDescription = null,
-                            tint = PureWhite,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = if (isDone) "Tamamlandı ✓" else "Tamamla",
-                            color = PureWhite,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.ExtraBold
-                        )
-                    }
-
-                    // Boş Geç Küçük İkon Butonu
-                    IconButton(
-                        onClick = {
-                            viewModel.markRoutineEmpty(currentRoutine.id, today)
-                            if (safeIndex < routines.lastIndex) {
-                                onFocusChange(safeIndex + 1)
-                            }
-                        },
-                        modifier = Modifier
-                            .size(50.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(Color(0x33EF4444))
-                            .border(1.dp, Color(0x66EF4444), RoundedCornerShape(16.dp))
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = "Boş Geç",
-                            tint = Color(0xFFF87171),
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-
-                    // Düzenle Küçük İkon Butonu
-                    IconButton(
-                        onClick = onNavigateToEdit,
-                        modifier = Modifier
-                            .size(50.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(Color(0x22FFFFFF))
-                            .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(16.dp))
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Edit,
-                            contentDescription = "Düzenle",
-                            tint = PureWhite,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
+    LaunchedEffect(routine.id, isTimerRunning) {
+        if (isTimerRunning) {
+            while (PersistentFocusManager.isRunning(context, routine.id)) {
+                timerSeconds = PersistentFocusManager.getElapsedSeconds(context, routine.id)
+                delay(1000L)
             }
+            isTimerRunning = false
+        } else {
+            timerSeconds = PersistentFocusManager.getElapsedSeconds(context, routine.id)
+        }
+    }
 
-            // Müzik Şeridi (Ses kontrolü KESİNLİKLE OLMAYACAK)
-            PhoneMusicStrip(
-                modifier = Modifier.fillMaxWidth()
-            )
+    val start = runCatching { LocalTime.parse(routine.startTime) }.getOrDefault(LocalTime.of(8, 0))
+    val end = if (routine.isRange && !routine.endTime.isNullOrBlank()) {
+        runCatching { LocalTime.parse(routine.endTime) }.getOrDefault(start.plusHours(1))
+    } else start.plusHours(1)
+    val active = !isDone && !nowTime.isBefore(start) && !nowTime.isAfter(end)
+    val status = when {
+        isDone -> "TAMAMLANDI"
+        active -> "ŞU ANDA DEVAM EDİYOR"
+        nowTime.isBefore(start) -> "SIRADAKİ RUTİN"
+        else -> "BEKLEYEN RUTİN"
+    }
+    val statusColor = if (isDone) DoneGreen else if (active) theme.accentColor else SubtitleWhite
+    val hours = timerSeconds / 3600
+    val minutes = (timerSeconds % 3600) / 60
+    val seconds = timerSeconds % 60
+
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(20.dp))
+            .background(theme.gradientBrush)
+            .border(1.5.dp, theme.primaryColor.copy(alpha = 0.55f), RoundedCornerShape(20.dp))
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                RoutineIllustration(illustrationId = routine.illustrationId, size = 48.dp)
+                Spacer(modifier = Modifier.width(12.dp))
+                Column {
+                    Text(status, color = statusColor, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Text(routine.name, color = PureWhite, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(routine.time, color = theme.accentColor, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onPreviousClick, enabled = currentIndex > 0, modifier = Modifier.size(32.dp)) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Önceki rutin", tint = if (currentIndex > 0) PureWhite else Color(0x44FFFFFF))
+                }
+                Text("${currentIndex + 1}/$totalCount", color = SubtitleWhite, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                IconButton(onClick = onNextClick, enabled = currentIndex < totalCount - 1, modifier = Modifier.size(32.dp)) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowForward, "Sonraki rutin", tint = if (currentIndex < totalCount - 1) PureWhite else Color(0x44FFFFFF))
+                }
+            }
+        }
+
+        Column(
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0x660D0B1E)).padding(14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text("Odak süresi", color = SubtitleWhite, fontSize = 11.sp)
+            Text("%02d:%02d:%02d".format(hours, minutes, seconds), color = theme.accentColor, fontSize = 30.sp, fontWeight = FontWeight.Black, fontFamily = FontFamily.Monospace, letterSpacing = 1.sp)
+            Button(
+                onClick = {
+                    if (isTimerRunning) {
+                        PersistentFocusManager.pause(context, routine.id)
+                        val elapsed = PersistentFocusManager.getElapsedSeconds(context, routine.id)
+                        if (elapsed > 0) viewModel.saveFocusSession(routine.id, elapsed, false, "", today)
+                        isTimerRunning = false
+                    } else {
+                        PersistentFocusManager.startOrResume(context, routine.id, false, 1500)
+                        isTimerRunning = true
+                    }
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = if (isTimerRunning) Color(0xFFB91C1C) else theme.primaryColor),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth().height(42.dp)
+            ) {
+                Icon(if (isTimerRunning) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(if (isTimerRunning) "Durdur" else "Başlat", fontWeight = FontWeight.Bold)
+            }
+        }
+
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                onClick = {
+                    if (!isDone) {
+                        val elapsed = PersistentFocusManager.getElapsedSeconds(context, routine.id)
+                        viewModel.saveFocusSession(routine.id, elapsed.coerceAtLeast(1), true, "", today)
+                    }
+                },
+                enabled = !isDone,
+                colors = ButtonDefaults.buttonColors(containerColor = DoneGreen, disabledContainerColor = Color(0x6634D399)),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.weight(1f).height(44.dp)
+            ) {
+                Icon(Icons.Rounded.Check, null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(5.dp))
+                Text(if (isDone) "Tamamlandı" else "Tamamla", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            }
+            Button(
+                onClick = { viewModel.markRoutineEmpty(routine.id, today); onNextClick() },
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0x553F2940)),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.height(44.dp)
+            ) {
+                Icon(Icons.Rounded.Close, "Atla", tint = Color(0xFFF87171))
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("Atla", color = Color(0xFFFCA5A5), fontSize = 13.sp)
+            }
+            IconButton(onClick = onNavigateToEdit, modifier = Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(Color(0x22FFFFFF))) {
+                Icon(Icons.Rounded.Edit, "Düzenle", tint = PureWhite)
+            }
+        }
+
+        if (routine.subtasks.isNotEmpty() || uiState.logs[logKey]?.note?.isNotBlank() == true) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (routine.subtasks.isNotEmpty()) Text("${routine.subtasks.size} alt rutin", color = SubtitleWhite, fontSize = 11.sp)
+                if (uiState.logs[logKey]?.note?.isNotBlank() == true) Text("Not mevcut", color = SubtitleWhite, fontSize = 11.sp)
+            }
         }
     }
 }

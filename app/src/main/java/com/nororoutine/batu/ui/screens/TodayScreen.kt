@@ -262,10 +262,10 @@ fun TodayScreen(
     // 1. If currently inside active routine's interval, center that routine!
     // 2. Else first unmarked routine of today ("bir rutini hic isaretlemediysek")!
     // 3. Else 0
-    val initialFocusedIndex = remember(todayRoutines) {
+    val initialFocusedIndex = remember(todayRoutines, uiState.logs, nowLocalTime.hour, nowLocalTime.minute) {
         if (todayRoutines.isEmpty()) 0
         else {
-            val now = LocalTime.now()
+            val now = nowLocalTime
             val activeIdx = todayRoutines.indexOfFirst { r ->
                 val start = try { LocalTime.parse(r.startTime) } catch (e: Exception) { LocalTime.of(8, 0) }
                 val end = try {
@@ -276,10 +276,16 @@ fun TodayScreen(
             }
             if (activeIdx >= 0) activeIdx
             else {
-                val unmarkedIdx = todayRoutines.indexOfFirst { r ->
-                    uiState.logs["${todayDateStr}_${r.id}"]?.isDone != true
+                val nextUnfinishedIdx = todayRoutines.indexOfFirst { r ->
+                    val start = try { LocalTime.parse(r.startTime) } catch (e: Exception) { LocalTime.of(8, 0) }
+                    val isDone = uiState.logs["${todayDateStr}_${r.id}"]?.isDone == true
+                    !isDone && !start.isBefore(now)
                 }
-                if (unmarkedIdx >= 0) unmarkedIdx else 0
+                if (nextUnfinishedIdx >= 0) nextUnfinishedIdx else {
+                    todayRoutines.indexOfFirst { r ->
+                        uiState.logs["${todayDateStr}_${r.id}"]?.isDone != true
+                    }.coerceAtLeast(0)
+                }
             }
         }
     }
