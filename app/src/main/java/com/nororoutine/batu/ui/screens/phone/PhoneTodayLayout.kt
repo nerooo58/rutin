@@ -57,6 +57,7 @@ import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Thermostat
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
@@ -65,6 +66,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -307,6 +309,8 @@ private fun PhoneCompactRoutineCard(
     val logKey = "${today.format(DateTimeFormatter.ISO_LOCAL_DATE)}_${routine.id}"
     val currentLog = uiState.logs[logKey]
     val isDone = currentLog?.isDone == true
+    val recordedFocusSeconds = currentLog?.focusDurationSeconds ?: 0
+    val focusSessionNotes = currentLog?.focusSessionNotes.orEmpty()
     var noteText by remember(routine.id) { mutableStateOf(currentLog?.note.orEmpty()) }
     var isEditingNote by remember(routine.id) { mutableStateOf(false) }
     var isNoteSavedRecently by remember(routine.id) { mutableStateOf(false) }
@@ -321,6 +325,10 @@ private fun PhoneCompactRoutineCard(
     }
     var isTimerRunning by remember(routine.id) { mutableStateOf(PersistentFocusManager.isRunning(context, routine.id)) }
     var timerSeconds by remember(routine.id) { mutableIntStateOf(PersistentFocusManager.getElapsedSeconds(context, routine.id)) }
+    var showFocusHistory by remember(routine.id) { mutableStateOf(false) }
+    var showManualDurationDialog by remember(routine.id) { mutableStateOf(false) }
+    var manualMinutesText by remember(routine.id) { mutableStateOf("") }
+    var manualSessionNote by remember(routine.id) { mutableStateOf("") }
 
     LaunchedEffect(routine.id, isTimerRunning) {
         if (isTimerRunning) {
@@ -385,25 +393,37 @@ private fun PhoneCompactRoutineCard(
         ) {
             Text("Odak süresi", color = SubtitleWhite, fontSize = 11.sp)
             Text("%02d:%02d:%02d".format(hours, minutes, seconds), color = theme.accentColor, fontSize = 30.sp, fontWeight = FontWeight.Black, fontFamily = FontFamily.Monospace, letterSpacing = 1.sp)
-            Button(
-                onClick = {
-                    if (isTimerRunning) {
-                        PersistentFocusManager.pause(context, routine.id)
-                        val elapsed = PersistentFocusManager.getElapsedSeconds(context, routine.id)
-                        if (elapsed > 0) viewModel.saveFocusSession(routine.id, elapsed, false, "", today)
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
+                Button(
+                    onClick = {
+                        if (isTimerRunning) {
+                            PersistentFocusManager.pause(context, routine.id)
+                            val elapsed = PersistentFocusManager.getElapsedSeconds(context, routine.id)
+                            if (elapsed > 0) viewModel.saveFocusSession(routine.id, elapsed, false, "", today)
+                            isTimerRunning = false
+                        } else {
+                            PersistentFocusManager.startOrResume(context, routine.id, false, 1500)
+                            isTimerRunning = true
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = if (isTimerRunning) Color(0xFFB91C1C) else theme.primaryColor),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.weight(1f).height(42.dp)
+                ) {
+                    Icon(if (isTimerRunning) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(if (isTimerRunning) "Durdur ve kaydet" else "Başlat", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                }
+                IconButton(
+                    onClick = {
+                        PersistentFocusManager.reset(context, routine.id)
                         isTimerRunning = false
-                    } else {
-                        PersistentFocusManager.startOrResume(context, routine.id, false, 1500)
-                        isTimerRunning = true
-                    }
-                },
-                colors = ButtonDefaults.buttonColors(containerColor = if (isTimerRunning) Color(0xFFB91C1C) else theme.primaryColor),
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.fillMaxWidth().height(42.dp)
-            ) {
-                Icon(if (isTimerRunning) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(if (isTimerRunning) "Durdur" else "Başlat", fontWeight = FontWeight.Bold)
+                        timerSeconds = 0
+                    },
+                    modifier = Modifier.size(42.dp).clip(RoundedCornerShape(10.dp)).background(Color(0x22FFFFFF))
+                ) {
+                    Icon(Icons.Rounded.Refresh, "Aktif süreyi sıfırla", tint = SubtitleWhite)
+                }
             }
         }
 
@@ -411,7 +431,13 @@ private fun PhoneCompactRoutineCard(
             Button(
                 onClick = {
                     if (!isDone) {
-                        val elapsed = PersistentFocusManager.getElapsedSeconds(context, routine.id)
+                        val elapsed = if (isTimerRunning) {
+                            PersistentFocusManager.pause(context, routine.id)
+                            isTimerRunning = false
+                            PersistentFocusManager.getElapsedSeconds(context, routine.id)
+                        } else {
+                            PersistentFocusManager.getElapsedSeconds(context, routine.id)
+                        }
                         viewModel.saveFocusSession(routine.id, elapsed.coerceAtLeast(1), true, "", today)
                     }
                 },
@@ -443,6 +469,35 @@ private fun PhoneCompactRoutineCard(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(7.dp)
         ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { showFocusHistory = !showFocusHistory }.padding(vertical = 2.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.Timer, contentDescription = null, tint = theme.accentColor, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Odak özeti", color = PureWhite, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(formatFocusDuration(recordedFocusSeconds), color = theme.accentColor, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text(if (showFocusHistory) "  Gizle" else "  Ayrıntılar", color = SubtitleWhite, fontSize = 10.sp)
+                }
+            }
+            if (showFocusHistory) {
+                if (focusSessionNotes.isEmpty()) {
+                    Text("Henüz kaydedilmiş bir odak oturumu yok.", color = MutedWhite, fontSize = 11.sp)
+                } else {
+                    Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(9.dp)).background(Color(0x220D0B1E)).padding(9.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        focusSessionNotes.takeLast(6).forEach { session ->
+                            Text(session.replace("|", "  •  "), color = SubtitleWhite, fontSize = 10.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+                TextButton(onClick = { showManualDurationDialog = true }) {
+                    Text("+ Elle süre ekle", color = theme.accentColor, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -525,6 +580,60 @@ private fun PhoneCompactRoutineCard(
                 }
             }
         }
+    }
+
+    if (showManualDurationDialog) {
+        AlertDialog(
+            onDismissRequest = { showManualDurationDialog = false },
+            title = { Text("Elle odak süresi ekle", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = manualMinutesText,
+                        onValueChange = { manualMinutesText = it.filter(Char::isDigit).take(4) },
+                        label = { Text("Süre (dakika)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = manualSessionNote,
+                        onValueChange = { manualSessionNote = it },
+                        label = { Text("Açıklama (isteğe bağlı)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val minutes = manualMinutesText.toIntOrNull() ?: 0
+                    if (minutes > 0) {
+                        viewModel.saveFocusSession(routine.id, minutes * 60, false, manualSessionNote.trim(), today)
+                        manualMinutesText = ""
+                        manualSessionNote = ""
+                        showManualDurationDialog = false
+                        showFocusHistory = true
+                    }
+                }) { Text("Kaydet", color = theme.accentColor, fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showManualDurationDialog = false }) { Text("Vazgeç") }
+            }
+        )
+    }
+
+}
+
+
+private fun formatFocusDuration(totalSeconds: Int): String {
+    if (totalSeconds <= 0) return "0 dk"
+    val totalMinutes = totalSeconds / 60
+    val hours = totalMinutes / 60
+    val minutes = totalMinutes % 60
+    return when {
+        hours > 0 && minutes > 0 -> "${hours}s ${minutes}dk"
+        hours > 0 -> "${hours}s"
+        else -> "${minutes}dk"
     }
 }
 
