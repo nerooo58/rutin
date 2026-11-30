@@ -2,7 +2,13 @@ package com.nororoutine.batu.ui.screens.phone
 
 import android.content.ContentUris
 import android.net.Uri
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -239,19 +245,33 @@ fun PhoneTodayLayout(
                 } else {
                     val nextRoutine = routines.getOrNull(safeIndex + 1)
                     Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        PhoneCompactRoutineCard(
-                            routine = currentRoutine,
-                            currentIndex = safeIndex,
-                            totalCount = routines.size,
-                            today = today,
-                            nowTime = nowTime,
-                            uiState = uiState,
-                            viewModel = viewModel,
-                            onPreviousClick = { if (safeIndex > 0) onFocusChange(safeIndex - 1) },
-                            onNextClick = { if (safeIndex < routines.lastIndex) onFocusChange(safeIndex + 1) },
-                            onNavigateToEdit = onNavigateToEdit,
+                        AnimatedContent(
+                            targetState = safeIndex,
+                            transitionSpec = {
+                                val direction = if (targetState > initialState) 1 else -1
+                                (slideInHorizontally { width -> width * direction } + fadeIn()) togetherWith
+                                    (slideOutHorizontally { width -> -width * direction } + fadeOut())
+                            },
+                            label = "routineSwipeTransition",
                             modifier = Modifier.fillMaxWidth().weight(1f)
-                        )
+                        ) { animatedIndex ->
+                            val animatedRoutine = routines.getOrNull(animatedIndex)
+                            if (animatedRoutine != null) {
+                                PhoneCompactRoutineCard(
+                                    routine = animatedRoutine,
+                                    currentIndex = animatedIndex,
+                                    totalCount = routines.size,
+                                    today = today,
+                                    nowTime = nowTime,
+                                    uiState = uiState,
+                                    viewModel = viewModel,
+                                    onPreviousClick = { if (animatedIndex > 0) onFocusChange(animatedIndex - 1) },
+                                    onNextClick = { if (animatedIndex < routines.lastIndex) onFocusChange(animatedIndex + 1) },
+                                    onNavigateToEdit = onNavigateToEdit,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                        }
                         if (nextRoutine != null) {
                             PhonePeekingNextCard(
                                 nextRoutine = nextRoutine,
@@ -285,7 +305,20 @@ private fun PhoneCompactRoutineCard(
     val context = LocalContext.current
     val theme = remember(routine) { getRoutineCardTheme(routine) }
     val logKey = "${today.format(DateTimeFormatter.ISO_LOCAL_DATE)}_${routine.id}"
-    val isDone = uiState.logs[logKey]?.isDone == true
+    val currentLog = uiState.logs[logKey]
+    val isDone = currentLog?.isDone == true
+    var noteText by remember(routine.id) { mutableStateOf(currentLog?.note.orEmpty()) }
+    var isEditingNote by remember(routine.id) { mutableStateOf(false) }
+    var isNoteSavedRecently by remember(routine.id) { mutableStateOf(false) }
+    LaunchedEffect(routine.id, currentLog?.note) {
+        if (!isEditingNote) noteText = currentLog?.note.orEmpty()
+    }
+    LaunchedEffect(isNoteSavedRecently) {
+        if (isNoteSavedRecently) {
+            delay(2200L)
+            isNoteSavedRecently = false
+        }
+    }
     var isTimerRunning by remember(routine.id) { mutableStateOf(PersistentFocusManager.isRunning(context, routine.id)) }
     var timerSeconds by remember(routine.id) { mutableIntStateOf(PersistentFocusManager.getElapsedSeconds(context, routine.id)) }
 
@@ -406,10 +439,90 @@ private fun PhoneCompactRoutineCard(
             }
         }
 
-        if (routine.subtasks.isNotEmpty() || uiState.logs[logKey]?.note?.isNotBlank() == true) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (routine.subtasks.isNotEmpty()) Text("${routine.subtasks.size} alt rutin", color = SubtitleWhite, fontSize = 11.sp)
-                if (uiState.logs[logKey]?.note?.isNotBlank() == true) Text("Not mevcut", color = SubtitleWhite, fontSize = 11.sp)
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.EditNote, contentDescription = null, tint = theme.accentColor, modifier = Modifier.size(17.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Ayrıntılı not", color = PureWhite, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    if (isNoteSavedRecently) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Kaydedildi", color = DoneGreen, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                if (routine.subtasks.isNotEmpty()) {
+                    Text("${routine.subtasks.size} alt rutin", color = SubtitleWhite, fontSize = 11.sp)
+                }
+            }
+
+            if (isEditingNote) {
+                OutlinedTextField(
+                    value = noteText,
+                    onValueChange = { noteText = it },
+                    placeholder = { Text("Bu rutinle ilgili ayrıntıları yazın...", color = SubtitleWhite, fontSize = 12.sp) },
+                    modifier = Modifier.fillMaxWidth().height(92.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = theme.accentColor,
+                        unfocusedBorderColor = Color(0x44FFFFFF),
+                        focusedTextColor = PureWhite,
+                        unfocusedTextColor = PureWhite,
+                        cursorColor = theme.accentColor
+                    ),
+                    shape = RoundedCornerShape(10.dp)
+                )
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "Vazgeç",
+                        color = SubtitleWhite,
+                        fontSize = 11.sp,
+                        modifier = Modifier.clip(RoundedCornerShape(7.dp)).clickable {
+                            noteText = currentLog?.note.orEmpty()
+                            isEditingNote = false
+                        }.padding(horizontal = 9.dp, vertical = 6.dp)
+                    )
+                    Button(
+                        onClick = {
+                            viewModel.updateRoutineNote(routine.id, today, noteText.trim())
+                            isEditingNote = false
+                            isNoteSavedRecently = true
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = DoneGreen),
+                        shape = RoundedCornerShape(8.dp),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                        modifier = Modifier.height(32.dp)
+                    ) {
+                        Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Kaydet", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(72.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0x330D0B1E))
+                        .border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(10.dp))
+                        .clickable { isEditingNote = true }
+                        .padding(horizontal = 11.dp, vertical = 9.dp)
+                ) {
+                    Text(
+                        text = if (noteText.isBlank()) "Bu rutin için ayrıntılı not eklemek üzere dokunun..." else noteText,
+                        color = if (noteText.isBlank()) MutedWhite else PureWhite,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
     }
