@@ -130,6 +130,21 @@ fun RoutineFormBottomSheet(
     var isAddingCustomCategory by remember { mutableStateOf(false) }
     var newCategoryInput by remember { mutableStateOf("") }
     var selectedIllustrationCategory by remember { mutableStateOf("Spor") }
+    val rangeInvalid = if (!isRange) {
+        false
+    } else {
+        fun toMinutes(value: String): Int? {
+            val parts = value.split(":")
+            val hour = parts.getOrNull(0)?.toIntOrNull()
+            val minute = parts.getOrNull(1)?.toIntOrNull()
+            return if (hour != null && minute != null && hour in 0..23 && minute in 0..59) {
+                hour * 60 + minute
+            } else null
+        }
+        val start = toMinutes(startTime)
+        val end = toMinutes(endTime)
+        start == null || end == null || end <= start
+    }
 
     val scrollState = rememberScrollState()
 
@@ -387,6 +402,14 @@ fun RoutineFormBottomSheet(
                     displayTime = display
                 }
             )
+            if (rangeInvalid) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Bitiş saati başlangıç saatinden sonra olmalı. Gece yarısını aşan aralıklar için ertesi gün ayrı bir rutin ekleyin.",
+                    color = Color(0xFFFF8A80),
+                    fontSize = 11.sp
+                )
+            }
 
             Spacer(modifier = Modifier.height(20.dp))
 
@@ -685,7 +708,7 @@ fun RoutineFormBottomSheet(
             // Save Routine Button
             Button(
                 onClick = {
-                    if (name.isNotBlank()) {
+                    if (name.isNotBlank() && !rangeInvalid) {
                         onSave(
                             name,
                             displayTime,
@@ -702,22 +725,8 @@ fun RoutineFormBottomSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(50.dp)
-                    .springPress {
-                        if (name.isNotBlank()) {
-                            onSave(
-                                name,
-                                displayTime,
-                                isRange,
-                                startTime,
-                                if (isRange) endTime else null,
-                                selectedDays,
-                                selectedCategory,
-                                selectedIllustrationId
-                            )
-                            onDismiss()
-                        }
-                    },
-                enabled = name.isNotBlank(),
+                    .springPress(),
+                enabled = name.isNotBlank() && !rangeInvalid,
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = AccentPurple,

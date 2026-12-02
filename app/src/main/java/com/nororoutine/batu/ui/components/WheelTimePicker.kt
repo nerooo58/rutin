@@ -215,8 +215,8 @@ fun SingleTimeDrumPicker(
         try { time.split(":")[1].toInt().coerceIn(0, 59) } catch (e: Exception) { 0 }
     }
 
-    var selectedHour by remember { mutableStateOf(initialHour) }
-    var selectedMinute by remember { mutableStateOf(initialMinute) }
+    var selectedHour by remember(initialHour) { mutableStateOf(initialHour) }
+    var selectedMinute by remember(initialMinute) { mutableStateOf(initialMinute) }
 
     Box(
         modifier = modifier
@@ -250,7 +250,7 @@ fun SingleTimeDrumPicker(
                 compact = compact,
                 onValueSelected = { hour ->
                     selectedHour = hour
-                    onTimeChange(String.format("%02d:%02d", selectedHour, selectedMinute))
+                    onTimeChange(String.format("%02d:%02d", hour, selectedMinute))
                 }
             )
 
@@ -268,7 +268,7 @@ fun SingleTimeDrumPicker(
                 compact = compact,
                 onValueSelected = { minute ->
                     selectedMinute = minute
-                    onTimeChange(String.format("%02d:%02d", selectedHour, selectedMinute))
+                    onTimeChange(String.format("%02d:%02d", selectedHour, minute))
                 }
             )
         }

@@ -1,6 +1,7 @@
 package com.nororoutine.batu.ui.illustrations
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -20,8 +21,11 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.nororoutine.batu.R
 
 data class IllustrationPreset(
     val id: String,
@@ -67,6 +71,20 @@ val ILLUSTRATION_PRESETS: List<IllustrationPreset> = listOf(
     IllustrationPreset("uyku_relax", "Uyku / Dinlenme", "Huzurlu Mola", Color(0xFFB45309), Color(0xFFD97706))
 )
 
+private fun realisticAssetFor(id: String): Int? = when (id) {
+    "spor_running" -> R.drawable.spor_running
+    "spor_weights" -> R.drawable.spor_weights
+    "spor_cycling" -> R.drawable.spor_cycling
+    "doga_forest" -> R.drawable.doga_forest
+    "doga_sunrise" -> R.drawable.doga_sunrise
+    "doga_park" -> R.drawable.doga_park
+    "meditasyon_calm" -> R.drawable.meditasyon_calm
+    "meditasyon_breathing" -> R.drawable.meditasyon_breathing
+    "meditasyon_stillness" -> R.drawable.meditasyon_stillness
+    "calisma_books" -> R.drawable.calisma_books
+    else -> null
+}
+
 @Composable
 fun RoutineIllustration(
     illustrationId: String,
@@ -96,20 +114,28 @@ fun RoutineIllustration(
             ),
         contentAlignment = Alignment.Center
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val w = this.size.width
-            val h = this.size.height
-
-            // Soft glowing backdrop orb
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(preset.secondaryColor.copy(alpha = 0.35f), Color.Transparent),
-                    center = Offset(w * 0.5f, h * 0.5f),
-                    radius = w * 0.45f
-                )
+        val realisticAsset = realisticAssetFor(preset.id)
+        if (realisticAsset != null) {
+            Image(
+                painter = painterResource(realisticAsset),
+                contentDescription = preset.title,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize().padding(7.dp)
             )
+        } else Canvas(modifier = Modifier.fillMaxSize()) {
+                val w = this.size.width
+                val h = this.size.height
 
-            when (preset.id) {
+                // Soft glowing backdrop orb
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(preset.secondaryColor.copy(alpha = 0.35f), Color.Transparent),
+                        center = Offset(w * 0.5f, h * 0.5f),
+                        radius = w * 0.45f
+                    )
+                )
+
+                when (preset.id) {
                 // Spor
                 "spor_running" -> drawRunningPersonSvg(w, h, preset.primaryColor, preset.secondaryColor)
                 "spor_weights" -> drawWeightliftingPersonSvg(w, h, preset.primaryColor, preset.secondaryColor)
@@ -144,9 +170,9 @@ fun RoutineIllustration(
                 "uyku_moon" -> drawPersonSleepingWithMoonSvg(w, h, preset.primaryColor, preset.secondaryColor)
                 "uyku_relax" -> drawPersonSleepingWithMoonSvg(w, h, preset.primaryColor, preset.secondaryColor)
 
-                else -> drawMeditationPersonSvg(w, h, preset.primaryColor, preset.secondaryColor)
+                    else -> drawMeditationPersonSvg(w, h, preset.primaryColor, preset.secondaryColor)
+                }
             }
-        }
     }
 }
 

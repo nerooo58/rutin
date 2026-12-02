@@ -630,6 +630,28 @@ class RutinViewModel(
         }
     }
 
+    fun removeFocusSession(
+        routineId: String,
+        sessionIndex: Int,
+        date: LocalDate = LocalDate.now()
+    ) {
+        val dateString = date.format(DateTimeFormatter.ISO_LOCAL_DATE)
+        val key = "${dateString}_${routineId}"
+        val currentLog = _uiState.value.logs[key] ?: return
+        if (sessionIndex !in currentLog.focusSessionNotes.indices) return
+
+        val sessionEntry = currentLog.focusSessionNotes[sessionIndex]
+        val removedSeconds = sessionEntry.split("|").getOrNull(1)?.toIntOrNull() ?: 0
+        val updatedLog = currentLog.copy(
+            focusDurationSeconds = (currentLog.focusDurationSeconds - removedSeconds).coerceAtLeast(0),
+            focusSessionNotes = currentLog.focusSessionNotes.toMutableList().apply { removeAt(sessionIndex) }
+        )
+        val updatedLogs = _uiState.value.logs + (key to updatedLog)
+        _uiState.update { it.copy(logs = updatedLogs) }
+        repository.saveLog(updatedLog)
+        recalculateAndSaveStats(_uiState.value.routines, updatedLogs)
+    }
+
     fun setSelectedHistoryDate(date: LocalDate) {
         _uiState.update { it.copy(selectedHistoryDate = date) }
     }

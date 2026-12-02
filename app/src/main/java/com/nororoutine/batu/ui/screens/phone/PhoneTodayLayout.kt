@@ -43,8 +43,11 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EditNote
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Pause
@@ -113,6 +116,7 @@ import com.nororoutine.batu.ui.theme.SubtitleWhite
 import com.nororoutine.batu.viewmodel.RutinUiState
 import com.nororoutine.batu.viewmodel.RutinViewModel
 import kotlinx.coroutines.delay
+import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -278,6 +282,7 @@ fun PhoneTodayLayout(
                         if (nextRoutine != null) {
                             PhonePeekingNextCard(
                                 nextRoutine = nextRoutine,
+                                nowTime = nowTime,
                                 onClick = { onFocusChange(safeIndex + 1) },
                                 modifier = Modifier.fillMaxWidth().height(68.dp)
                             )
@@ -328,6 +333,7 @@ private fun PhoneCompactRoutineCard(
     var timerSeconds by remember(routine.id) { mutableIntStateOf(PersistentFocusManager.getElapsedSeconds(context, routine.id)) }
     var showFocusHistory by remember(routine.id) { mutableStateOf(false) }
     var showManualDurationDialog by remember(routine.id) { mutableStateOf(false) }
+    var focusSessionToDelete by remember(routine.id) { mutableStateOf<Int?>(null) }
     var manualMinutesText by remember(routine.id) { mutableStateOf("") }
     var manualSessionNote by remember(routine.id) { mutableStateOf("") }
 
@@ -505,8 +511,25 @@ private fun PhoneCompactRoutineCard(
                     Text("Henüz kaydedilmiş bir odak oturumu yok.", color = MutedWhite, fontSize = 11.sp)
                 } else {
                     Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(9.dp)).background(Color(0x220D0B1E)).padding(9.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        focusSessionNotes.takeLast(6).forEach { session ->
-                            Text(session.replace("|", "  •  "), color = SubtitleWhite, fontSize = 10.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        val firstVisibleIndex = (focusSessionNotes.size - 6).coerceAtLeast(0)
+                        focusSessionNotes.takeLast(6).forEachIndexed { visibleIndex, session ->
+                            val actualIndex = firstVisibleIndex + visibleIndex
+                            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    session.replace("|", "  •  "),
+                                    color = SubtitleWhite,
+                                    fontSize = 10.sp,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                IconButton(
+                                    onClick = { focusSessionToDelete = actualIndex },
+                                    modifier = Modifier.size(26.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Delete, "Bu odak kaydını sil", tint = Color(0xFFF87171), modifier = Modifier.size(15.dp))
+                                }
+                            }
                         }
                     }
                 }
@@ -634,6 +657,25 @@ private fun PhoneCompactRoutineCard(
             },
             dismissButton = {
                 TextButton(onClick = { showManualDurationDialog = false }) { Text("Vazgeç") }
+            }
+        )
+    }
+
+    focusSessionToDelete?.let { sessionIndex ->
+        AlertDialog(
+            onDismissRequest = { focusSessionToDelete = null },
+            title = { Text("Odak kaydını sil", fontWeight = FontWeight.Bold) },
+            text = { Text("Bu süre toplam odak süresinden çıkarılacak. Devam edilsin mi?") },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.removeFocusSession(routine.id, sessionIndex, today)
+                    focusSessionToDelete = null
+                }) {
+                    Text("Sil", color = Color(0xFFF87171), fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { focusSessionToDelete = null }) { Text("Vazgeç") }
             }
         )
     }
@@ -1424,10 +1466,21 @@ private fun PhoneActiveRoutineCard(
 @Composable
 private fun PhonePeekingNextCard(
     nextRoutine: Routine,
+    nowTime: LocalTime,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val theme = remember(nextRoutine) { getRoutineCardTheme(nextRoutine) }
+    val timeRemaining = remember(nextRoutine.startTime, nowTime) {
+        val nextStart = runCatching { LocalTime.parse(nextRoutine.startTime) }.getOrNull()
+        if (nextStart == null) "--:--:--" else {
+            val seconds = Duration.between(nowTime, nextStart).seconds.coerceAtLeast(0)
+            val hours = seconds / 3600
+            val minutes = (seconds % 3600) / 60
+            val remainingSeconds = seconds % 60
+            "%02d:%02d:%02d".format(hours, minutes, remainingSeconds)
+        }
+    }
 
     Box(
         modifier = modifier
@@ -1475,7 +1528,7 @@ private fun PhonePeekingNextCard(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "${nextRoutine.startTime.ifEmpty { nextRoutine.time }} • Kaydır veya tıkla",
+                            text = "${nextRoutine.startTime.ifEmpty { nextRoutine.time }} • $timeRemaining kaldı",
                             color = SubtitleWhite,
                             fontSize = 10.sp
                         )
@@ -1507,6 +1560,7 @@ private fun PhoneMusicStrip(
     val trackIndex by DeviceMusicManager.currentTrackIndex.collectAsState()
     val isPlaying by DeviceMusicManager.isPlaying.collectAsState()
     val currentPositionMs by DeviceMusicManager.currentPositionMs.collectAsState()
+    var isExpanded by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         DeviceMusicManager.refreshDeviceTracks(context)
@@ -1544,8 +1598,9 @@ private fun PhoneMusicStrip(
             .border(1.dp, GlassCardBorderSubtle, RoundedCornerShape(16.dp))
             .padding(horizontal = 10.dp, vertical = 7.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -1581,7 +1636,7 @@ private fun PhoneMusicStrip(
 
                 Spacer(modifier = Modifier.width(8.dp))
 
-                Column(modifier = Modifier.weight(1f)) {
+                Column(modifier = Modifier.weight(1f).clickable { isExpanded = !isExpanded }) {
                     Text(
                         text = currentTrack?.title ?: if (isPlaying) "Arka Plan Medyası" else "Müzik / Odak Sesi",
                         color = PureWhite,
@@ -1661,9 +1716,63 @@ private fun PhoneMusicStrip(
                         modifier = Modifier.size(18.dp)
                     )
                 }
+                IconButton(onClick = { isExpanded = !isExpanded }, modifier = Modifier.size(32.dp)) {
+                    Icon(
+                        imageVector = if (isExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                        contentDescription = if (isExpanded) "Müzik panelini küçült" else "Müzik panelini genişlet",
+                        tint = AccentTeal,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+            AnimatedVisibility(visible = isExpanded) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Color(0x221DB954)).padding(9.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(currentTrack?.title ?: "Aktif cihaz müziği yok", color = PureWhite, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(currentTrack?.artist ?: "Cihaz müzik uygulaması", color = SubtitleWhite, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        Text(timeFormatted, color = Color(0xFF34D399), fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    if (tracks.isNotEmpty()) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Color(0x220D0B1E)).padding(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text("Cihazdaki parçalar", color = SubtitleWhite, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            tracks.take(6).forEachIndexed { index, track ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(7.dp)).clickable { DeviceMusicManager.playTrack(context, index) }.padding(horizontal = 7.dp, vertical = 5.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(track.title, color = if (index == trackIndex) PureWhite else SubtitleWhite, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(track.artist, color = MutedWhite, fontSize = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                    Text(DeviceMusicManager.formatTime(track.durationMs), color = MutedWhite, fontSize = 9.sp)
+                                }
+                            }
+                        }
+                    }
+                    TextButton(onClick = { DeviceMusicManager.openMusicApp(context) }) {
+                        Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Cihaz müzik uygulamasını aç", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
             }
         }
     }
+}
+
 }
 
 /**
