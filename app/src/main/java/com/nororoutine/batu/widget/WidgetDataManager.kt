@@ -72,6 +72,9 @@ object WidgetDataManager {
                     val subtasksArr = JSONArray()
                     r.subtasks.forEach { subtasksArr.put(it) }
                     put("subtasks", subtasksArr)
+                    val weekly = JSONObject()
+                    r.weeklySchedules.forEach { (day, value) -> weekly.put(day, value) }
+                    put("weeklySchedules", weekly)
                 }
                 rArray.put(obj)
             }
@@ -121,6 +124,10 @@ object WidgetDataManager {
                         subtasksList.add(subtasksArr.getString(k))
                     }
                 }
+                val weeklySchedules = mutableMapOf<String, String>()
+                obj.optJSONObject("weeklySchedules")?.let { weekly ->
+                    weekly.keys().forEach { key -> weeklySchedules[key] = weekly.optString(key) }
+                }
                 list.add(
                     Routine(
                         id = obj.optString("id"),
@@ -130,9 +137,10 @@ object WidgetDataManager {
                         startTime = obj.optString("startTime", "08:00"),
                         endTime = obj.optString("endTime").takeIf { it.isNotBlank() },
                         isSingleTime = obj.optBoolean("isSingleTime", true),
-                        days = if (daysList.isEmpty()) listOf("Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz") else daysList,
+                        days = daysList,
                         orderIndex = obj.optInt("orderIndex", 0),
-                        subtasks = subtasksList
+                        subtasks = subtasksList,
+                        weeklySchedules = weeklySchedules
                     )
                 )
             }
@@ -151,6 +159,7 @@ object WidgetDataManager {
         val all = getAllCachedRoutines(context)
         return all
             .filter { it.daysIntSet.contains(dayOfWeekInt) }
+            .map { it.forDay(dayOfWeekInt) }
             .sortedWith(compareBy({ it.timeToMinutes }, { it.orderIndex }))
     }
 

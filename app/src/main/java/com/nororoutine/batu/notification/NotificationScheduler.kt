@@ -72,6 +72,9 @@ object NotificationScheduler {
                 put("endTime", r.endTime ?: "")
                 put("isSingleTime", r.isSingleTime)
                 put("notificationEnabled", r.notificationEnabled)
+                val weekly = JSONObject()
+                r.weeklySchedules.forEach { (day, value) -> weekly.put(day, value) }
+                put("weeklySchedules", weekly)
                 val daysArr = JSONArray()
                 r.days.forEach { daysArr.put(it) }
                 put("days", daysArr)
@@ -101,6 +104,10 @@ object NotificationScheduler {
                         daysList.add(daysArr.getString(j))
                     }
                 }
+                val weeklySchedules = mutableMapOf<String, String>()
+                obj.optJSONObject("weeklySchedules")?.let { weekly ->
+                    weekly.keys().forEach { key -> weeklySchedules[key] = weekly.optString(key) }
+                }
                 list.add(
                     Routine(
                         id = obj.optString("id"),
@@ -110,8 +117,9 @@ object NotificationScheduler {
                         startTime = obj.optString("startTime", "08:00"),
                         endTime = obj.optString("endTime").takeIf { it.isNotBlank() },
                         isSingleTime = obj.optBoolean("isSingleTime", true),
-                        days = if (daysList.isNotEmpty()) daysList else listOf("Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz"),
-                        notificationEnabled = obj.optBoolean("notificationEnabled", true)
+                        days = daysList,
+                        notificationEnabled = obj.optBoolean("notificationEnabled", true),
+                        weeklySchedules = weeklySchedules
                     )
                 )
             }
@@ -135,12 +143,11 @@ object NotificationScheduler {
             return
         }
 
-        // Parse start time (HH:mm)
-        val timeParts = parseHourMinute(routine.startTime)
-        val hour = timeParts.first
-        val minute = timeParts.second
-
-        val targetDays = routine.daysIntSet.ifEmpty { setOf(1, 2, 3, 4, 5, 6, 7) }
+        val targetDays = routine.daysIntSet
+        if (targetDays.isEmpty()) {
+            cancelRoutine(context, routine.id)
+            return
+        }
 
         // First cancel any days not selected
         for (day in 1..7) {
@@ -151,14 +158,16 @@ object NotificationScheduler {
 
         // Schedule for each selected day
         for (day in targetDays) {
+            val scheduledStart = routine.scheduleValue(day)?.substringBefore("|") ?: routine.startTime
+            val timeParts = parseHourMinute(scheduledStart)
             scheduleAlarmForDay(
                 context = context,
                 alarmManager = alarmManager,
                 routineId = routine.id,
                 routineName = routine.name,
                 dayOfWeek = day,
-                hour = hour,
-                minute = minute
+                hour = timeParts.first,
+                minute = timeParts.second
             )
         }
     }

@@ -177,9 +177,7 @@ fun PhoneTodayLayout(
         today.format(DateTimeFormatter.ofPattern("d MMMM EEEE", turkishLocale))
     }
     val routines = remember(uiState.routines, today) {
-        uiState.routines
-            .filter { it.daysIntSet.contains(today.dayOfWeek.value) }
-            .sortedWith(compareBy({ it.timeToMinutes }, { it.orderIndex }))
+        viewModel.getRoutinesForDay(today)
     }
     val safeIndex = focusedIndex.coerceIn(0, (routines.size - 1).coerceAtLeast(0))
     val currentRoutine = routines.getOrNull(safeIndex)

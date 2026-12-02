@@ -231,7 +231,8 @@ class FirestoreRepository {
                 "notificationEnabled" to toSave.notificationEnabled,
                 "createdAt" to (toSave.createdAt ?: Timestamp.now()),
                 "orderIndex" to toSave.orderIndex,
-                "subtasks" to toSave.subtasks
+                "subtasks" to toSave.subtasks,
+                "weeklySchedules" to toSave.weeklySchedules
             )
 
             firestore.collection(COLLECTION_ROUTINES).document(docId)

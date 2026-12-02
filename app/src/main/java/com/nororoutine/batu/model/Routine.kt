@@ -37,13 +37,75 @@ data class Routine(
     val notificationEnabled: Boolean = true,
     val createdAt: Timestamp? = null,
     val orderIndex: Int = 0,
-    val subtasks: List<String> = emptyList()
+    val subtasks: List<String> = emptyList(),
+    /**
+     * New weekly schedule format: day number (1..7) -> "HH:mm" or "HH:mm|HH:mm".
+     * An empty map means this is a legacy routine and its old days/time fields are used.
+     */
+    val weeklySchedules: Map<String, String> = emptyMap()
 ) {
     // Computed properties for Compose UI compatibility
     val illustrationId: String get() = imageId.ifEmpty { "meditasyon_calm" }
     val isRange: Boolean get() = !isSingleTime
-    val time: String get() = if (isSingleTime || endTime.isNullOrBlank()) startTime else "$startTime – $endTime"
-    val daysIntSet: Set<Int> get() = days.mapNotNull { DAY_STRING_TO_INT[it] }.toSet()
+    private fun scheduleParts(day: Int): Pair<String, String?>? {
+        val encoded = weeklySchedules[day.toString()] ?: return null
+        val parts = encoded.split("|", limit = 2)
+        return (parts.firstOrNull()?.takeIf { it.isNotBlank() } ?: "08:00") to parts.getOrNull(1)?.takeIf { it.isNotBlank() }
+    }
+
+    val time: String
+        get() = if (isSingleTime || endTime.isNullOrBlank()) startTime else "$startTime – $endTime"
+
+    val daysIntSet: Set<Int>
+        get() = if (weeklySchedules.isNotEmpty()) {
+            weeklySchedules.keys.mapNotNull { it.toIntOrNull()?.takeIf { day -> day in 1..7 } }.toSet()
+        } else {
+            days.mapNotNull { DAY_STRING_TO_INT[it] }.toSet()
+        }
+
+    fun forDay(day: Int): Routine {
+        val scheduled = scheduleParts(day) ?: return this
+        val dayStart = scheduled.first
+        val dayEnd = scheduled.second
+        return copy(
+            startTime = dayStart,
+            endTime = dayEnd,
+            isSingleTime = dayEnd == null,
+            days = listOfNotNull(DAY_INT_TO_STRING[day])
+        )
+    }
+
+    fun scheduleValue(day: Int): String? = weeklySchedules[day.toString()]
+
+    fun withSchedule(day: Int, start: String, end: String?): Routine {
+        val updated = if (weeklySchedules.isNotEmpty()) {
+            weeklySchedules.toMutableMap()
+        } else {
+            days.mapNotNull { DAY_STRING_TO_INT[it] }.associate { it.toString() to timeEncoding() }.toMutableMap()
+        }
+        updated[day.toString()] = if (end.isNullOrBlank()) start else "$start|$end"
+        return copy(
+            weeklySchedules = updated,
+            days = updated.keys.mapNotNull { key -> key.toIntOrNull()?.let { DAY_INT_TO_STRING[it] } },
+            startTime = start,
+            endTime = end,
+            isSingleTime = end.isNullOrBlank()
+        )
+    }
+
+    fun withoutSchedule(day: Int): Routine {
+        val updated = if (weeklySchedules.isNotEmpty()) {
+            weeklySchedules.toMutableMap()
+        } else {
+            days.mapNotNull { DAY_STRING_TO_INT[it] }.associate { it.toString() to timeEncoding() }.toMutableMap()
+        }.apply { remove(day.toString()) }
+        return copy(
+            weeklySchedules = updated,
+            days = updated.keys.mapNotNull { key -> key.toIntOrNull()?.let { DAY_INT_TO_STRING[it] } }
+        )
+    }
+
+    private fun timeEncoding(): String = if (isRange && !endTime.isNullOrBlank()) "$startTime|$endTime" else startTime
     val timeToMinutes: Int
         get() {
             val clean = (if (startTime.isNotBlank()) startTime else time).trim()
@@ -131,4 +193,3 @@ data class UserStats(
     val yearlyPercent: Int = 0,
     val lastUpdated: Timestamp? = null
 )
-

@@ -7,6 +7,7 @@ import com.nororoutine.batu.NoroRoutineApp
 import com.nororoutine.batu.data.FirestoreRepository
 import com.nororoutine.batu.data.NoroContextSync
 import com.nororoutine.batu.model.DAY_INT_TO_STRING
+import com.nororoutine.batu.model.DAY_STRING_TO_INT
 import com.nororoutine.batu.model.Routine
 import com.nororoutine.batu.model.RoutineLog
 import com.nororoutine.batu.model.RoutineStatus
@@ -270,6 +271,64 @@ class RutinViewModel(
                 state.copy(categories = state.categories + trimmed)
             }
             repository.saveCategory(trimmed)
+        }
+    }
+
+    fun addRoutineTemplate(name: String, category: String, illustrationId: String = "meditasyon_calm") {
+        val routine = Routine(
+            id = UUID.randomUUID().toString(),
+            name = name.trim(),
+            category = category,
+            imageId = illustrationId,
+            days = emptyList(),
+            weeklySchedules = emptyMap(),
+            notificationEnabled = true,
+            createdAt = Timestamp.now(),
+            orderIndex = _uiState.value.routines.size
+        )
+        val updated = _uiState.value.routines + routine
+        _uiState.update { it.copy(routines = updated) }
+        repository.saveRoutine(routine)
+        recalculateAndSaveStats(updated, _uiState.value.logs)
+    }
+
+    fun updateRoutineTemplate(id: String, name: String, category: String, illustrationId: String) {
+        val existing = _uiState.value.routines.find { it.id == id } ?: return
+        val updatedRoutine = existing.copy(name = name.trim(), category = category, imageId = illustrationId)
+        val updated = _uiState.value.routines.map { if (it.id == id) updatedRoutine else it }
+        _uiState.update { it.copy(routines = updated) }
+        repository.saveRoutine(updatedRoutine)
+        recalculateAndSaveStats(updated, _uiState.value.logs)
+    }
+
+    fun setRoutineSchedule(routineId: String, day: Int, start: String, end: String?) {
+        val routine = _uiState.value.routines.find { it.id == routineId } ?: return
+        val updatedRoutine = routine.withSchedule(day, start, end)
+        val updated = _uiState.value.routines.map { if (it.id == routineId) updatedRoutine else it }
+        _uiState.update { it.copy(routines = updated) }
+        repository.saveRoutine(updatedRoutine)
+        recalculateAndSaveStats(updated, _uiState.value.logs)
+        refreshRoutineIntegrations(updated)
+    }
+
+    fun removeRoutineSchedule(routineId: String, day: Int) {
+        val routine = _uiState.value.routines.find { it.id == routineId } ?: return
+        val updatedRoutine = if (routine.weeklySchedules.isEmpty()) {
+            routine.copy(days = routine.days.filterNot { DAY_STRING_TO_INT[it] == day })
+        } else routine.withoutSchedule(day)
+        val updated = _uiState.value.routines.map { if (it.id == routineId) updatedRoutine else it }
+        _uiState.update { it.copy(routines = updated) }
+        repository.saveRoutine(updatedRoutine)
+        recalculateAndSaveStats(updated, _uiState.value.logs)
+        refreshRoutineIntegrations(updated)
+    }
+
+    private fun refreshRoutineIntegrations(routines: List<Routine>) {
+        try {
+            NotificationScheduler.rescheduleAll(NoroRoutineApp.instance, routines, _uiState.value.notificationsEnabled)
+            WidgetDataManager.updateWidgetCache(NoroRoutineApp.instance, routines, _uiState.value.logs)
+        } catch (e: Exception) {
+            android.util.Log.e("RutinViewModel", "Error refreshing routine integrations", e)
         }
     }
 
@@ -797,7 +856,13 @@ class RutinViewModel(
         val dayOfWeekInt = date.dayOfWeek.value // 1 = Monday, 7 = Sunday
         return _uiState.value.routines
             .filter { it.daysIntSet.contains(dayOfWeekInt) }
+            .map { it.forDay(dayOfWeekInt) }
             .sortedWith(compareBy({ it.timeToMinutes }, { it.orderIndex }))
+    }
+
+    private fun routinesForDate(routines: List<Routine>, date: LocalDate): List<Routine> {
+        val day = date.dayOfWeek.value
+        return routines.filter { it.daysIntSet.contains(day) }.map { it.forDay(day) }
     }
 
     /**
@@ -813,7 +878,7 @@ class RutinViewModel(
         logs: Map<String, RoutineLog> = _uiState.value.logs,
         today: LocalDate = LocalDate.now()
     ): UserStats {
-        val todayRoutines = routines.filter { it.daysIntSet.contains(today.dayOfWeek.value) }
+        val todayRoutines = routinesForDate(routines, today)
         val todayTotal = todayRoutines.size
         val todayDateStr = today.format(DateTimeFormatter.ISO_LOCAL_DATE)
         val todayCompleted = todayRoutines.count { routine ->
@@ -834,7 +899,7 @@ class RutinViewModel(
 
         var dayCount = 0
         while (dayCount < 365) {
-            val pastRoutines = routines.filter { it.daysIntSet.contains(checkDate.dayOfWeek.value) }
+            val pastRoutines = routinesForDate(routines, checkDate)
             val pastDateStr = checkDate.format(DateTimeFormatter.ISO_LOCAL_DATE)
             val pastDone = pastRoutines.count { logs["${pastDateStr}_${it.id}"]?.isDone == true }
 
@@ -861,7 +926,7 @@ class RutinViewModel(
         var weeklyCompleted = 0
         var wDate = startOfWeek
         while (!wDate.isAfter(today)) {
-            val dRoutines = routines.filter { it.daysIntSet.contains(wDate.dayOfWeek.value) }
+            val dRoutines = routinesForDate(routines, wDate)
             val dStr = wDate.format(DateTimeFormatter.ISO_LOCAL_DATE)
             weeklyTotal += dRoutines.size
             weeklyCompleted += dRoutines.count { logs["${dStr}_${it.id}"]?.isDone == true }
@@ -875,7 +940,7 @@ class RutinViewModel(
         var monthlyCompleted = 0
         var mDate = startOfMonth
         while (!mDate.isAfter(today)) {
-            val dRoutines = routines.filter { it.daysIntSet.contains(mDate.dayOfWeek.value) }
+            val dRoutines = routinesForDate(routines, mDate)
             val dStr = mDate.format(DateTimeFormatter.ISO_LOCAL_DATE)
             monthlyTotal += dRoutines.size
             monthlyCompleted += dRoutines.count { logs["${dStr}_${it.id}"]?.isDone == true }
@@ -889,7 +954,7 @@ class RutinViewModel(
         var yearlyCompleted = 0
         var yDate = startOfYear
         while (!yDate.isAfter(today)) {
-            val dRoutines = routines.filter { it.daysIntSet.contains(yDate.dayOfWeek.value) }
+            val dRoutines = routinesForDate(routines, yDate)
             val dStr = yDate.format(DateTimeFormatter.ISO_LOCAL_DATE)
             yearlyTotal += dRoutines.size
             yearlyCompleted += dRoutines.count { logs["${dStr}_${it.id}"]?.isDone == true }

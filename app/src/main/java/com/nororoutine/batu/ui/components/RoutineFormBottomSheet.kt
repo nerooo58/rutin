@@ -97,6 +97,7 @@ private val ALL_DAYS = setOf(1, 2, 3, 4, 5, 6, 7)
 @Composable
 fun RoutineFormBottomSheet(
     routineToEdit: Routine? = null,
+    configureSchedule: Boolean = true,
     availableCategories: List<String> = listOf("Spor", "Zihin", "Beslenme"),
     onAddNewCategory: (String) -> Unit = {},
     onDismiss: () -> Unit,
@@ -382,6 +383,7 @@ fun RoutineFormBottomSheet(
 
             Spacer(modifier = Modifier.height(20.dp))
 
+            if (configureSchedule) {
             // Field 3: Time Range Wheel Picker (Tek Saat / Aralık)
             Text(
                 text = "Zamanlama Modu",
@@ -556,6 +558,7 @@ fun RoutineFormBottomSheet(
             }
 
             Spacer(modifier = Modifier.height(20.dp))
+            }
 
             // Field 5: Dynamic Categories
             Text(
